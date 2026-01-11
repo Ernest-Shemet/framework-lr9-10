@@ -1,46 +1,74 @@
-# Army API Server
+# Mega Node.js API Server
 
-Сервер для управления данными Армии (Солдаты и Техника). Написан на нативном Node.js без использования Express.
+Сервер на чистом Node.js, реализующий API для 4-х предметных областей одновременно.
 
-## Описание данных (Вариант 1: Армия)
-
-### 1. Soldier (Солдат)
-Сущность, описывающая военнослужащего.
-- `id` (string): Уникальный идентификатор.
-- `name` (string): Имя солдата.
-- `rank` (number): Ранг (уровень звания).
-- `isActive` (boolean): Находится ли сейчас на службе.
-- `enlistmentDate` (Date string): Дата зачисления.
-- `skills` (Array): Список навыков (строки).
-
-### 2. Vehicle (Техника)
-Сущность, описывающая боевую единицу.
-- `id` (string): Уникальный идентификатор.
-- `model` (string): Название модели.
-- `serialNumber` (number): Серийный номер.
-- `isOperational` (boolean): Готова ли к бою.
-- `manufactureDate` (Date string): Дата производства.
-- `crewMembers` (Array): Список фамилий экипажа.
+## Запуск
+1. `node index.js`
+2. Открыть [http://localhost:3000](http://localhost:3000)
 
 ---
 
-## API Routing
+## Варианты и Данные
 
-### Soldiers
-| Метод | Путь | Описание |
-|-------|------|----------|
-| GET | `/soldiers` | Получить список всех солдат |
-| GET | `/soldiers/:id` | Получить солдата по ID |
-| POST | `/soldiers` | Создать солдата (тело JSON или авто-генерация) |
-| PUT | `/soldiers/:id` | Полное обновление данных солдата |
-| PATCH | `/soldiers/:id` | Частичное обновление (увеличивает ранг, если не передан) |
-| DELETE| `/soldiers/:id` | Удалить солдата |
+### 1. Армия (Army)
+* **GET/POST/PUT/DELETE** `/soldiers`
+    * `name` (string)
+    * `rank` (number)
+    * `isActive` (boolean)
+    * `enlistmentDate` (Date string)
+    * `skills` (Array)
+* **GET/POST/PUT/DELETE** `/vehicles`
+    * `model` (string)
+    * `serialNumber` (number)
+    * `isOperational` (boolean)
+    * `manufactureDate` (Date string)
+    * `crewMembers` (Array)
 
-### Vehicles
-| Метод | Путь | Описание |
-|-------|------|----------|
-| GET | `/vehicles` | Получить список техники |
-| GET | `/vehicles/:id` | Получить технику по ID |
-| POST | `/vehicles` | Создать технику |
-| PUT | `/vehicles/:id` | Полное обновление техники |
-| PATCH | `/vehicles/:id` | Частичное обновление (меняет серийный номер при каждом вызове) |
+### 2. Бассейн (Pool)
+* **GET/POST/PUT/DELETE** `/swimmers`
+    * `name` (string): Имя пловца
+    * `age` (number): Возраст
+    * `hasSubscription` (boolean): Есть ли абонемент
+    * `lastVisit` (Date string): Дата последнего визита
+    * `styles` (Array): Стили плавания
+* **GET/POST/PUT/DELETE** `/coaches`
+    * `name` (string): Имя тренера
+    * `experienceYears` (number): Опыт
+    * `isCertified` (boolean): Есть ли сертификат
+    * `hireDate` (Date string): Дата найма
+    * `specializations` (Array): Специализация
+
+### 3. Паттерны (Programming Patterns)
+* **GET/POST/PUT/DELETE** `/patterns`
+    * `name` (string)
+    * `complexity` (number)
+    * `isPopular` (boolean)
+    * `addedDate` (Date string)
+    * `tags` (Array)
+* **GET/POST/PUT/DELETE** `/antipatterns`
+    * `name` (string)
+    * `riskLevel` (number)
+    * `isFixable` (boolean)
+    * `discoveryDate` (Date string)
+    * `affectedLanguages` (Array)
+
+### 4. Магазин алкоголя (Alcohol Store)
+* **GET/POST/PUT/DELETE** `/drinks`
+    * `name` (string)
+    * `abv` (number): Градус
+    * `inStock` (boolean)
+    * `productionDate` (Date string)
+    * `ingredients` (Array)
+* **GET/POST/PUT/DELETE** `/suppliers`
+    * `companyName` (string)
+    * `rating` (number)
+    * `isActive` (boolean)
+    * `contractDate` (Date string)
+    * `regions` (Array)
+
+---
+
+## Особенности реализации
+1. **Ядро (Framework.js)**: Самописная реализация роутера и middleware.
+2. **База данных**: Хранение данных в локальных `.json` файлах в папке `data/`.
+3. **Неидемпотентность PATCH**: При каждом PATCH-запросе сервер автоматически обновляет поле `_lastUpdated` и инкрементирует счетчик `_version`, даже если данные тела запроса не менялись.

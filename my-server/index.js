@@ -4,196 +4,217 @@ const { readData, writeData } = require('./db');
 const app = new Application();
 const PORT = 3000;
 
-const SOLDIERS_FILE = 'soldiers.json';
-const VEHICLES_FILE = 'vehicles.json';
-
-// --- Middleware: Логгер ---
+// Middleware: Логгер запросов
 app.use((req, res, next) => {
-    console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
+    console.log(`[${new Date().toLocaleTimeString()}] ${req.method} ${req.url}`);
     next();
 });
 
-// --- Вспомогательные функции ---
+// Генератор ID
 const generateId = () => Math.random().toString(36).substr(2, 9);
 
-// --- РОУТЫ: СОЛДАТЫ (Soldiers) ---
-// Типы: name (string), rank (number), isActive (boolean), enlistmentDate (Date string), skills (Array)
-
-// 1. GET /soldiers
-app.get('/soldiers', async (req, res) => {
-    const soldiers = await readData(SOLDIERS_FILE);
-    res.json(soldiers);
-});
-
-// 2. GET /soldiers/:id
-app.get('/soldiers/:id', async (req, res) => {
-    const soldiers = await readData(SOLDIERS_FILE);
-    const soldier = soldiers.find(s => s.id === req.params.id);
+/**
+ * УНИВЕРСАЛЬНАЯ ФУНКЦИЯ ДЛЯ СОЗДАНИЯ CRUD РОУТОВ
+ * @param {string} endpoint - Путь (например, '/soldiers')
+ * @param {string} filename - Имя файла (например, 'soldiers.json')
+ * @param {function} itemGenerator - Функция создания объекта с дефолтными/рандомными данными
+ */
+function registerEntityRoutes(endpoint, filename, itemGenerator) {
     
-    if (soldier) {
-        res.json(soldier);
-    } else {
-        res.status(404).json({ error: 'Soldier not found' });
-    }
-});
+    // 1. GET ALL
+    app.get(endpoint, async (req, res) => {
+        const items = await readData(filename);
+        res.json(items);
+    });
 
-// 3. POST /soldiers
-app.post('/soldiers', async (req, res) => {
-    const soldiers = await readData(SOLDIERS_FILE);
-    
-    // Валидация / Генерация данных (если body пустой, генерируем рандом)
-    const newSoldier = {
-        id: generateId(),
-        name: req.body.name || `Soldier-${Math.floor(Math.random() * 1000)}`,
-        rank: req.body.rank || Math.floor(Math.random() * 10) + 1, // 1-10
-        isActive: req.body.isActive !== undefined ? req.body.isActive : true,
-        enlistmentDate: req.body.enlistmentDate || new Date().toISOString(),
-        skills: req.body.skills || ['shooting', 'running']
-    };
+    // 2. GET BY ID
+    app.get(`${endpoint}/:id`, async (req, res) => {
+        const items = await readData(filename);
+        const item = items.find(i => i.id === req.params.id);
+        item ? res.json(item) : res.status(404).json({ error: 'Not found' });
+    });
 
-    soldiers.push(newSoldier);
-    await writeData(SOLDIERS_FILE, soldiers);
-    
-    res.status(201).json(newSoldier);
-});
-
-// 4. PUT /soldiers/:id
-app.put('/soldiers/:id', async (req, res) => {
-    let soldiers = await readData(SOLDIERS_FILE);
-    const index = soldiers.findIndex(s => s.id === req.params.id);
-
-    if (index !== -1) {
-        // Полная замена данных, но id сохраняем
-        const updatedSoldier = {
-            id: req.params.id,
-            name: req.body.name || soldiers[index].name,
-            rank: req.body.rank || soldiers[index].rank,
-            isActive: req.body.isActive !== undefined ? req.body.isActive : soldiers[index].isActive,
-            enlistmentDate: req.body.enlistmentDate || soldiers[index].enlistmentDate,
-            skills: req.body.skills || soldiers[index].skills
+    // 3. POST (Create)
+    app.post(endpoint, async (req, res) => {
+        const items = await readData(filename);
+        // Смешиваем рандомные данные с теми, что пришли в body
+        const rawData = itemGenerator(); 
+        const newItem = { 
+            ...rawData, 
+            ...req.body, 
+            id: generateId() // ID всегда генерируем сами
         };
         
-        soldiers[index] = updatedSoldier;
-        await writeData(SOLDIERS_FILE, soldiers);
-        res.json(updatedSoldier);
-    } else {
-        res.status(404).json({ error: 'Soldier not found' });
-    }
-});
+        items.push(newItem);
+        await writeData(filename, items);
+        res.status(201).json(newItem);
+    });
 
-// 5. PATCH /soldiers/:id
-app.patch('/soldiers/:id', async (req, res) => {
-    let soldiers = await readData(SOLDIERS_FILE);
-    const index = soldiers.findIndex(s => s.id === req.params.id);
-
-    if (index !== -1) {
-        // Частичное обновление
-        const soldier = soldiers[index];
-        // Обновляем только то, что пришло
-        if (req.body.name) soldier.name = req.body.name;
-        if (req.body.rank) soldier.rank = req.body.rank;
-        if (req.body.isActive !== undefined) soldier.isActive = req.body.isActive;
-        if (req.body.skills) soldier.skills = req.body.skills;
+    // 4. PUT (Full Update)
+    app.put(`${endpoint}/:id`, async (req, res) => {
+        const items = await readData(filename);
+        const index = items.findIndex(i => i.id === req.params.id);
         
-        // Пример неидемпотентности: добавляем текущую дату в историю обновлений (если бы она была)
-        // или просто меняем ранг +1, если не передан
-        if (!req.body.rank) soldier.rank += 1;
+        if (index !== -1) {
+            // Берем дефолтный шаблон, чтобы гарантировать структуру, накладываем старые данные, сверху новые
+            const updatedItem = {
+                ...items[index], // Сохраняем старые поля, если их нет в body (или можно сделать жесткую замену)
+                ...req.body,
+                id: req.params.id // ID менять нельзя
+            };
+            items[index] = updatedItem;
+            await writeData(filename, items);
+            res.json(updatedItem);
+        } else {
+            res.status(404).json({ error: 'Not found' });
+        }
+    });
 
-        soldiers[index] = soldier;
-        await writeData(SOLDIERS_FILE, soldiers);
-        res.json(soldier);
-    } else {
-        res.status(404).json({ error: 'Soldier not found' });
-    }
-});
-
-// Удаление для полноты CRUD
-app.delete('/soldiers/:id', async (req, res) => {
-    let soldiers = await readData(SOLDIERS_FILE);
-    const newSoldiers = soldiers.filter(s => s.id !== req.params.id);
-    
-    if (soldiers.length !== newSoldiers.length) {
-        await writeData(SOLDIERS_FILE, newSoldiers);
-        res.json({ message: 'Soldier deleted' });
-    } else {
-        res.status(404).json({ error: 'Soldier not found' });
-    }
-});
-
-
-// --- РОУТЫ: ТЕХНИКА (Vehicles) ---
-// Типы: model (string), serialNumber (number), isOperational (boolean), manufactureDate (Date), crewMembers (Array)
-
-// 1. GET /vehicles
-app.get('/vehicles', async (req, res) => {
-    const vehicles = await readData(VEHICLES_FILE);
-    res.json(vehicles);
-});
-
-// 2. GET /vehicles/:id
-app.get('/vehicles/:id', async (req, res) => {
-    const vehicles = await readData(VEHICLES_FILE);
-    const vehicle = vehicles.find(v => v.id === req.params.id);
-    if (vehicle) res.json(vehicle);
-    else res.status(404).json({ error: 'Vehicle not found' });
-});
-
-// 3. POST /vehicles
-app.post('/vehicles', async (req, res) => {
-    const vehicles = await readData(VEHICLES_FILE);
-    
-    const newVehicle = {
-        id: generateId(),
-        model: req.body.model || 'T-90',
-        serialNumber: req.body.serialNumber || Math.floor(Math.random() * 100000),
-        isOperational: req.body.isOperational !== undefined ? req.body.isOperational : true,
-        manufactureDate: req.body.manufactureDate || new Date('2020-01-01').toISOString(),
-        crewMembers: req.body.crewMembers || ['Driver', 'Gunner']
-    };
-
-    vehicles.push(newVehicle);
-    await writeData(VEHICLES_FILE, vehicles);
-    res.status(201).json(newVehicle);
-});
-
-// 4. PUT /vehicles/:id
-app.put('/vehicles/:id', async (req, res) => {
-    const vehicles = await readData(VEHICLES_FILE);
-    const index = vehicles.findIndex(v => v.id === req.params.id);
-
-    if (index !== -1) {
-        const updatedVehicle = { ...vehicles[index], ...req.body, id: req.params.id };
-        vehicles[index] = updatedVehicle;
-        await writeData(VEHICLES_FILE, vehicles);
-        res.json(updatedVehicle);
-    } else {
-        res.status(404).json({ error: 'Vehicle not found' });
-    }
-});
-
-// 5. PATCH /vehicles/:id
-app.patch('/vehicles/:id', async (req, res) => {
-    const vehicles = await readData(VEHICLES_FILE);
-    const index = vehicles.findIndex(v => v.id === req.params.id);
-
-    if (index !== -1) {
-        const v = vehicles[index];
-        Object.assign(v, req.body); // Мерджим изменения
+    // 5. PATCH (Partial Update + Non-idempotent side effect)
+    app.patch(`${endpoint}/:id`, async (req, res) => {
+        const items = await readData(filename);
+        const item = items.find(i => i.id === req.params.id);
         
-        // Неидемпотентное действие: каждый патч уменьшает боезапас (фиктивный) или меняет статус
-        if (v.serialNumber) v.serialNumber += 1;
+        if (item) {
+            Object.assign(item, req.body);
+            
+            // Реализация НЕИДЕМПОТЕНТНОСТИ (как в задании)
+            // При каждом патче обновляем метку времени или счетчик изменений
+            item._lastUpdated = new Date().toISOString();
+            item._version = (item._version || 0) + 1;
 
-        await writeData(VEHICLES_FILE, vehicles);
-        res.json(v);
-    } else {
-        res.status(404).json({ error: 'Vehicle not found' });
-    }
+            await writeData(filename, items);
+            res.json(item);
+        } else {
+            res.status(404).json({ error: 'Not found' });
+        }
+    });
+
+    // 6. DELETE
+    app.delete(`${endpoint}/:id`, async (req, res) => {
+        let items = await readData(filename);
+        const newItems = items.filter(i => i.id !== req.params.id);
+        
+        if (items.length !== newItems.length) {
+            await writeData(filename, newItems);
+            res.json({ message: 'Deleted successfully' });
+        } else {
+            res.status(404).json({ error: 'Not found' });
+        }
+    });
+}
+
+// ==========================================
+// ОПИСАНИЕ СУЩНОСТЕЙ (ГЕНЕРАТОРЫ ДАННЫХ)
+// ==========================================
+
+// --- ВАРИАНТ 1: АРМИЯ ---
+const genSoldier = () => ({
+    name: "Unknown Soldier",
+    rank: Math.floor(Math.random() * 10) + 1, // number
+    isActive: true, // boolean
+    enlistmentDate: new Date().toISOString(), // Date string
+    skills: ["recruit"] // Array
 });
 
+const genVehicle = () => ({
+    model: "Tank T-90",
+    serialNumber: Math.floor(Math.random() * 100000),
+    isOperational: true,
+    manufactureDate: "2010-01-01",
+    crewMembers: ["Driver", "Gunner"]
+});
 
-// Запуск
+// --- ВАРИАНТ 2: БАССЕЙН ---
+const genSwimmer = () => ({
+    name: "Swimmer Name",
+    age: 18 + Math.floor(Math.random() * 40),
+    hasSubscription: true,
+    lastVisit: new Date().toISOString(),
+    styles: ["crawl", "breaststroke"]
+});
+
+const genCoach = () => ({
+    name: "Coach Name",
+    experienceYears: Math.floor(Math.random() * 20),
+    isCertified: true,
+    hireDate: "2015-05-20",
+    specializations: ["kids", "pro"]
+});
+
+// --- ВАРИАНТ 3: ПАТТЕРНЫ ---
+const genPattern = () => ({
+    name: "Singleton",
+    complexity: 1, // 1-5
+    isPopular: true,
+    addedDate: new Date().toISOString(),
+    tags: ["creational", "basic"]
+});
+
+const genAntipattern = () => ({
+    name: "God Object",
+    riskLevel: 10,
+    isFixable: true,
+    discoveryDate: "2000-01-01",
+    affectedLanguages: ["Java", "PHP"]
+});
+
+// --- ВАРИАНТ 4: АЛКОМАРКЕТ ---
+const genDrink = () => ({
+    name: "Whiskey",
+    abv: 40, // % алкоголя
+    inStock: true,
+    productionDate: "2022-01-01",
+    ingredients: ["grain", "water"]
+});
+
+const genSupplier = () => ({
+    companyName: "Global Spirits",
+    rating: 4.5,
+    isActive: true,
+    contractDate: new Date().toISOString(),
+    regions: ["EU", "USA"]
+});
+
+// ==========================================
+// РЕГИСТРАЦИЯ МАРШРУТОВ
+// ==========================================
+
+// Армия
+registerEntityRoutes('/soldiers', 'soldiers.json', genSoldier);
+registerEntityRoutes('/vehicles', 'vehicles.json', genVehicle);
+
+// Бассейн
+registerEntityRoutes('/swimmers', 'swimmers.json', genSwimmer);
+registerEntityRoutes('/coaches', 'coaches.json', genCoach);
+
+// Паттерны
+registerEntityRoutes('/patterns', 'patterns.json', genPattern);
+registerEntityRoutes('/antipatterns', 'antipatterns.json', genAntipattern);
+
+// Магазин алкоголя
+registerEntityRoutes('/drinks', 'drinks.json', genDrink);
+registerEntityRoutes('/suppliers', 'suppliers.json', genSupplier);
+
+
+// Главная страница со списком
+app.get('/', (req, res) => {
+    res.send(`
+        <h1>Mega API Server (4 Variants)</h1>
+        <ul>
+            <li><a href="/soldiers">/soldiers</a> (Army)</li>
+            <li><a href="/vehicles">/vehicles</a> (Army)</li>
+            <li><a href="/swimmers">/swimmers</a> (Pool)</li>
+            <li><a href="/coaches">/coaches</a> (Pool)</li>
+            <li><a href="/patterns">/patterns</a> (Programming)</li>
+            <li><a href="/antipatterns">/antipatterns</a> (Programming)</li>
+            <li><a href="/drinks">/drinks</a> (Alcohol Store)</li>
+            <li><a href="/suppliers">/suppliers</a> (Alcohol Store)</li>
+        </ul>
+    `);
+});
+
 app.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
-    console.log(`Variant: Army`);
-    console.log(`Endpoints: /soldiers, /vehicles`);
+    console.log(`Available endpoints: 8 entities loaded.`);
 });
