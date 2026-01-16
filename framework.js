@@ -4,7 +4,7 @@ const { URL } = require('url');
 class Application {
     constructor() {
         this.middlewares = [];
-        this.routes = { GET: [] }; // Оставлен только GET
+        this.routes = { GET: [], POST: [] }; // Поддерживаем GET и POST
     }
 
     // middleware
@@ -12,8 +12,9 @@ class Application {
         this.middlewares.push(fn);
     }
 
-    // route
+    // routes
     get(path, handler) { this.routes.GET.push({ path, handler }); }
+    post(path, handler) { this.routes.POST.push({ path, handler }); }
 
     // start
     listen(port, cb) {
@@ -75,14 +76,24 @@ class Application {
         req.query = Object.fromEntries(urlObj.searchParams);
         req.pathname = urlObj.pathname;
 
-        // Для GET-запросов тело не требуется, но оставим для совместимости
-        req.body = {};
+        // parse body (теперь нужен для POST-запросов)
+        req.body = await new Promise((resolve) => {
+            let body = '';
+
+            req.on('data', (chunk) => (body += chunk.toString()));
+            req.on('end', () => {
+                if (!body) return resolve({});
+                try {
+                    resolve(JSON.parse(body));
+                } catch {
+                    resolve({}); // невалидный JSON — просто пустой объект
+                }
+            });
+            req.on('error', () => resolve({}));
+        });
     }
 
     _findRoute(method, pathname) {
-        // Работаем только с GET-запросами
-        if (method !== 'GET') return null;
-        
         const routes = this.routes[method];
         if (!routes) return null;
 
